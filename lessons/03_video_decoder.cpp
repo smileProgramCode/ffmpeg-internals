@@ -59,8 +59,8 @@ static int decode_and_print(AVCodecContext* dec_ctx, AVPacket* pkt, AVFrame* fra
               << " pts="      << frame->pts
               << " width="    << frame->width
               << " height="   << frame->height
-              << " format"    << frame->format
-              << " key_frame" << frame->key_frame
+              << " format="    << pix_name
+              << " key_frame=" << frame->key_frame
               << std::endl;
     av_frame_unref(frame);
   }
@@ -141,6 +141,57 @@ int main(int argc, char* argv[]) {
     return -1;
   }
 
+  ret = avcodec_open2(dec_ctx, decoder, nullptr);
+  if (ret < 0) {
+    std::cerr << "[ERROR] avcodec_open2 failed: "
+                  << av_err2str_cpp(ret) << std::endl;
+    avcodec_free_context(&dec_ctx);
+    avformat_close_input(&fmt_ctx);
+    return -1;
+  }
 
+  pkt = av_packet_alloc();
+  frame = av_frame_alloc();
+
+  if (!pkt || !frame) {
+    std::cerr << "[ERROR] failed to allocate packet/frame." << std::endl;
+    av_packet_free(&pkt);
+    av_frame_free(&frame);
+    avcodec_free_context(&dec_ctx);
+    avformat_close_input(&fmt_ctx);
+    return -1;
+  }
+
+  std::cout << "========== Start Decoding ==========" << std::endl;
+  std::cout << "video stream index: " << video_stream_index << std::endl;
+  std::cout << "decoder: " << decoder->name << std::endl;
+  std::cout << "====================================" << std::endl;
+
+  while ((ret = av_read_frame(fmt_ctx, pkt)) >= 0) {
+    if (pkt->stream_index == video_stream_index) {
+      ret = decode_and_print(dec_ctx, pkt, frame, frame_count);
+      if (ret < 0) {
+        av_packet_unref(pkt);
+        break;
+      }
+    }
+
+    av_packet_unref(pkt);
+  }
+
+  if (ret == AVERROR_EOF || ret >= 0) {
+    ret = decode_and_print(dec_ctx, nullptr, frame, frame_count);
+    if (ret < 0) {
+      std::cerr << "[ERROR] flush decoder failed." << std::endl;
+    }
+  }
+
+  std::cout << "========== Decode Finished ==========" << std::endl;
+  std::cout << "total decoded frames: " << frame_count << std::endl;
+
+  av_packet_free(&pkt);
+  av_frame_free(&frame);
+  avcodec_free_context(&dec_ctx);
+  avformat_close_input(&fmt_ctx);
 
 }
